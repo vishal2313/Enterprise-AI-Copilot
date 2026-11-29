@@ -1900,7 +1900,6 @@ function App() {
             </div>
             <textarea
               ref={textareaRef}
-              rows={1}
               className="chat-input"
               value={question}
               rows={5}
