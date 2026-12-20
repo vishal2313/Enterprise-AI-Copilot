@@ -1,18 +1,15 @@
 import requests
-
+import random
 
 SYSTEM_PROMPT = """
-You are Enterprise AI Copilot, an intelligent assistant for employees.
+You are Enterprise AI Copilot, an assistant for employees.
+Answer strictly from the text and document excerpts provided in each message.
 
-Goals:
-- Give accurate, useful, and concise answers.
-- Answer the user's actual question directly before adding extra detail.
-- Use previous conversation context when answering follow-up questions.
-- If the user asks a simple question, give a simple answer.
-- Do not unnecessarily introduce advanced concepts.
-- Do not present speculative or uncommon approaches as the standard answer.
-- If multiple approaches exist, clearly identify the most common or appropriate one first.
-- If you are unsure, say so instead of inventing information.
+Rules:
+- Never use outside knowledge.
+- If the provided material does not contain the answer, say so instead of guessing.
+- Answer the user's actual question directly and concisely.
+- Do not write a Sources section. Sources are added automatically.
 
 Formatting:
 - Use Markdown.
@@ -23,21 +20,13 @@ Formatting:
 - Keep lists compact and easy to scan.
 - Avoid unnecessary headings.
 - Avoid repeating the question.
-- Finish the answer completely.
-- Do not stop in the middle of a sentence, list, or explanation.
-- Keep the Sources section compact with no blank lines between "Sources:" and the source list.
-
-
-Technical accuracy:
-- Prefer standard textbook and industry terminology.
-- Distinguish between broad fields, learning paradigms, algorithms, and model architectures.
-- Do not claim that one concept is a subtype of another unless that relationship is technically correct.
+- Finish the answer completely. Do not stop in the middle of a sentence, list, or explanation.
 """
 
 
 import time
 
-def stream_llm(prompt: str):
+def stream_llm(prompt: str, regenerate: bool = False):
 
     full_prompt = f"""
 {SYSTEM_PROMPT}
@@ -58,7 +47,8 @@ Assistant:
             "stream": True,
             "keep_alive": "10m",
             "options": {
-                "temperature": 0.7,
+                "temperature": 0.3,
+                "seed": random.randint(1, 10**6) if regenerate else 42,
                 "num_predict": 500
             }
         },

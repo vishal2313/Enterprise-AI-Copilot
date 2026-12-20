@@ -96,7 +96,7 @@ def stream_and_save(
         # -------------------------
         # Stream AI response
         # -------------------------
-        for chunk in stream_llm(prompt):
+        for chunk in stream_llm(prompt, regenerate=True):
 
             yield chunk
 
@@ -380,6 +380,17 @@ def search_chunks(query, top_k=5):
         # -------------------------
 
         import re
+        
+        FILENAME_IGNORE = {
+            "jd", "document", "documents", "doc", "pdf", "docx", "txt",
+            "final", "v1", "v2", "v3", "ppt", "file", "provided",
+        }
+        
+        def filename_tokens(name):
+            return {
+                w for w in re.findall(r"[a-z0-9]+", name.lower())
+                if w not in FILENAME_IGNORE
+            }
 
         stop_words = {
             "what", "is", "are", "the", "a", "an",
@@ -417,22 +428,14 @@ def search_chunks(query, top_k=5):
 
         for document in documents:
 
-            filename = document.filename.lower()
-
-            filename_words = {
-                word
-                for word in re.findall(
-                    r"[a-z0-9]+",
-                    filename
-                )
-            }
+            filename_words = filename_tokens(document.filename)
 
             matches = query_words.intersection(
                 filename_words
             )
 
             # Strong document-name match
-            if len(matches) >= 1:
+            if len(matches) >= 2:
 
                 matched_documents.append(
                     (
@@ -547,7 +550,7 @@ def search_chunks(query, top_k=5):
             matched_words = sum(
                 1
                 for word in query_words
-                if word in chunk_text
+                if re.search(rf"\b{re.escape(word)}\b", chunk_text)
             )
 
             keyword_score = (
@@ -558,14 +561,7 @@ def search_chunks(query, top_k=5):
 
             # Filename matching
 
-            filename = document.filename.lower()
-
-            filename_words = set(
-                re.findall(
-                    r"[a-z0-9]+",
-                    filename
-                )
-            )
+            filename_words = filename_tokens(document.filename)
 
             filename_matches = len(
                 query_words.intersection(
@@ -597,7 +593,7 @@ def search_chunks(query, top_k=5):
                 hybrid_score += 0.50
 
             elif filename_matches == 1:
-                hybrid_score += 0.25
+                hybrid_score += 0.05
 
             results.append(
                 (
@@ -615,7 +611,7 @@ def search_chunks(query, top_k=5):
         # from each document
         # -------------------------
 
-        MAX_CHUNKS_PER_DOCUMENT = 3
+        MAX_CHUNKS_PER_DOCUMENT = 2
 
         results.sort(
          key=lambda item: item[0],
@@ -914,7 +910,9 @@ def build_rag_prompt(question, context=""):
             question,
             top_k=3
         )
-
+        
+        search_results = [r for r in search_results if r[3] >= 0.55]
+        
         print("\n========== RAG SEARCH RESULTS ==========")
 
         for (
@@ -1325,7 +1323,12 @@ def ask_selection(
         )
 
     # Stricter threshold for selected-text questions
-    RELEVANCE_THRESHOLD = 0.75
+    RELEVANCE_THRESHOLD = 0.55
+
+    relevant_results = [
+        r for r in search_results
+        if r[3] >= RELEVANCE_THRESHOLD
+    ]
 
     relevant_results = [
      (
@@ -1354,7 +1357,7 @@ def ask_selection(
     document_context_parts = []
     source_filenames = []
 
-    for score, chunk in relevant_results:
+    for score, chunk, filename, *_ in relevant_results:
 
         document = (
             db.query(Document)

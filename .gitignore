@@ -5,3 +5,4 @@ __pycache__/
 copilot.db
 .chroma/
 copilot_backup_before_versions.db
+copilot_backup.db
