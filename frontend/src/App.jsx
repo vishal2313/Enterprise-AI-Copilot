@@ -94,6 +94,7 @@ function App() {
   const [messages, setMessages] = useState([]);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [editingMessageId, setEditingMessageId] = useState(null);
   const [selectedFiles, setSelectedFiles] = useState([]);
   const [uploadingFiles, setUploadingFiles] = useState(false);
 
@@ -1739,7 +1740,9 @@ function App() {
                               className="response-action"
                               onClick={() => {
                                 setQuestion(message.content);
-
+                                setEditingMessageId(
+                                  typeof message.id === "number" ? message.id : null
+                                );
                                 setTimeout(() => {
                                   document
                                     .querySelector(".chat-input")

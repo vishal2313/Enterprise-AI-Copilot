@@ -7,6 +7,7 @@ from typing import List
 import json
 import requests
 import numpy as np
+import re
 
 from app.database.db import Base, engine, SessionLocal
 from app.database.models import (
@@ -1006,7 +1007,68 @@ IMPORTANT EXTRACTION RULES:
     finally:
         db.close()
 
+SMALL_TALK_WORDS = {
+    "thanks", "thank", "thanx", "thx", "hi", "hello", "hey",
+    "bye", "goodbye", "great", "awesome", "perfect", "nice",
+    "ok", "okay", "cool", "alright", "understood",
+}
 
+REQUEST_WORDS = {
+    "what", "how", "why", "which", "who", "when", "where",
+    "list", "tell", "explain", "give", "show", "describe",
+    "summarize", "compare", "find",
+}
+
+
+def small_talk_reply(question: str):
+    if "?" in question:
+        return None
+
+    words = re.findall(r"[a-z]+", question.lower())
+
+    if not words or len(words) > 6:
+        return None
+
+    if REQUEST_WORDS.intersection(words):
+        return None
+
+    text = " ".join(words)
+
+    if not (SMALL_TALK_WORDS.intersection(words) or "got it" in text):
+        return None
+
+    if {"thanks", "thank", "thanx", "thx"}.intersection(words):
+        return "You're welcome! Ask me anything about your uploaded documents."
+
+    if {"bye", "goodbye"}.intersection(words):
+        return "Goodbye! Come back anytime."
+
+    if (
+        {"ok", "okay", "cool", "alright", "understood"}.intersection(words)
+        or "got it" in text
+    ):
+        return "Okay! Let me know if you have a question about your documents."
+
+    if {"great", "awesome", "perfect", "nice"}.intersection(words):
+        return "Glad that helped! Ask me anything else about your documents."
+
+    return "Hi! Ask me anything about your uploaded documents."
+
+def canned_stream(text: str, conversation_id: int):
+    yield json.dumps({"response": text}) + "\n"
+
+    db = SessionLocal()
+    try:
+        db.add(
+            Message(
+                conversation_id=conversation_id,
+                role="assistant",
+                content=text,
+            )
+        )
+        db.commit()
+    finally:
+        db.close()
 # =========================
 #  ENDPOINTS
 # =========================        
@@ -1090,7 +1152,14 @@ def ask(
         f"Conversation context: "
         f"{time.perf_counter() - start:.3f}s"
     )
+    
+    canned = small_talk_reply(question)
 
+    if canned:
+        return StreamingResponse(
+            canned_stream(canned, conversation_id),
+            media_type="application/x-ndjson",
+        )
     # -------------------------
     # Retrieve relevant documents
     # -------------------------
