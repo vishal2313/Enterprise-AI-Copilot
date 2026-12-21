@@ -143,6 +143,7 @@ def stream_and_save(
          }) + "\n"
 
          yield source_chunk
+         full_answer += sources_text
             
     finally:
 
@@ -1133,6 +1134,9 @@ IMPORTANT EXTRACTION RULES:
 - Every factual statement must be directly supported by the provided document context.
 - Use the document context, not the previous conversation, as the authority for factual answers.
 - Do not mention or use documents that are not provided in the context.
+- Do not repeat the same phrase in several bullets. If several items share the same wording or qualifier, state the shared part once and list the items together.
+- Keep the answer compact: one bullet per distinct idea.
+- Use the "do not contain enough information" sentence ONLY when the documents contain nothing relevant. Never write it after giving an answer.
 - Do not generate a Sources section.
 """
 

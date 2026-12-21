@@ -81,7 +81,7 @@ The project is designed around the following goals:
                     │               │                │
                     ▼               ▼                ▼
              ┌────────────┐  ┌─────────────┐  ┌─────────────┐
-             │  SQLite    │  │ RAG Search  │  │ Conversation │
+             │  SQLite    │  │ RAG Search  │  │ Conversation│
              │  Database  │  │   Engine    │  │   Context   │
              └────────────┘  └──────┬──────┘  └─────────────┘
                                     │
