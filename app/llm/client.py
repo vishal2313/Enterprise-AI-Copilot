@@ -49,7 +49,7 @@ Assistant:
             "options": {
                 "temperature": 0.3,
                 "seed": random.randint(1, 10**6) if regenerate else 42,
-                "num_predict": 500
+                "num_predict": 1024
             }
         },
         stream=True,

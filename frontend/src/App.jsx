@@ -438,6 +438,9 @@ function App() {
           version:
             message.version ?? 1,
 
+          editVersions:
+            message.edit_versions ?? null,
+
           selectedText:
             message.selected_text ??
             message.selectedText ??
@@ -828,6 +831,9 @@ function App() {
               version:
                 message.version ?? 1,
 
+              editVersions:
+                message.edit_versions ?? null,
+
               selectedText:
                 message.selected_text ??
                 message.selectedText ??
@@ -872,6 +878,28 @@ function App() {
     }
 
     setIsGenerating(true);
+    let editGroupId = null;
+
+    if (editingMessageId) {
+      try {
+        const archiveResponse = await fetch(
+          `http://127.0.0.1:8000/conversations/${conversationId}/messages/${editingMessageId}/archive-from`,
+          { method: "POST" }
+        );
+
+        const archiveData = await archiveResponse.json();
+        editGroupId = archiveData.edit_group_id ?? null;
+
+        setMessages((prev) => {
+          const index = prev.findIndex((m) => m.id === editingMessageId);
+          return index === -1 ? prev : prev.slice(0, index);
+        });
+      } catch (error) {
+        console.error(error);
+      }
+
+      setEditingMessageId(null);
+    }
 
     const userQuestion =
       question.trim();
@@ -930,7 +958,8 @@ function App() {
           `?question=${encodeURIComponent(
             userQuestion
           )}` +
-          `&conversation_id=${conversationId}`;
+          `&conversation_id=${conversationId}` +
+          (editGroupId ? `&edit_group_id=${editGroupId}` : "");
 
       }
 
@@ -951,7 +980,8 @@ function App() {
           `&selected_message_id=${encodeURIComponent(
             attachedMessageId
           )}` +
-          `&conversation_id=${conversationId}`;
+          `&conversation_id=${conversationId}` +
+          (editGroupId ? `&edit_group_id=${editGroupId}` : "");
       }
 
       const response =
@@ -1248,6 +1278,22 @@ function App() {
       setIsGenerating(false);
     }
   };
+
+  const switchEditVersion = async (targetId) => {
+    if (isGenerating) return;
+
+    try {
+      await fetch(
+        `http://127.0.0.1:8000/conversations/${conversationId}/switch-edit/${targetId}`,
+        { method: "POST" }
+      );
+
+      await loadConversation(conversationId);
+    } catch (error) {
+      console.error(error);
+    }
+  };
+
   const getMessageVersions = (message) => {
     if (!message) return [];
 
@@ -1740,9 +1786,21 @@ function App() {
                               className="response-action"
                               onClick={() => {
                                 setQuestion(message.content);
+
                                 setEditingMessageId(
                                   typeof message.id === "number" ? message.id : null
                                 );
+
+                                if (message.selectedText) {
+                                  setSelectedText(message.selectedText);
+                                  setSelectedMessageId(message.selectedMessageId ?? null);
+                                  setShowSelectionAction(true);
+                                } else {
+                                  setSelectedText("");
+                                  setSelectedMessageId(null);
+                                  setShowSelectionAction(false);
+                                }
+
                                 setTimeout(() => {
                                   document
                                     .querySelector(".chat-input")
@@ -1754,7 +1812,49 @@ function App() {
                             >
                               <span className="edit-icon">✎</span>
                             </button>
+                            {message.editVersions &&
+                              message.editVersions.length > 1 &&
+                              (() => {
+                                const idx = message.editVersions.findIndex(
+                                  (v) => v.id === message.id
+                                );
 
+                                return (
+                                  <div className="version-navigation">
+                                    <button
+                                      className="version-arrow"
+                                      disabled={idx <= 0}
+                                      onClick={() =>
+                                        switchEditVersion(
+                                          message.editVersions[idx - 1].id
+                                        )
+                                      }
+                                      aria-label="Previous version of question"
+                                    >
+                                      ‹
+                                    </button>
+
+                                    <span className="version-count">
+                                      {idx + 1}/{message.editVersions.length}
+                                    </span>
+
+                                    <button
+                                      className="version-arrow"
+                                      disabled={
+                                        idx === message.editVersions.length - 1
+                                      }
+                                      onClick={() =>
+                                        switchEditVersion(
+                                          message.editVersions[idx + 1].id
+                                        )
+                                      }
+                                      aria-label="Next version of question"
+                                    >
+                                      ›
+                                    </button>
+                                  </div>
+                                );
+                              })()}
                           </div>
 
                         </div>

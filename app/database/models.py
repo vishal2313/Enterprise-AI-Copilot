@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Text, ForeignKey, DateTime
+from sqlalchemy import Column, Integer, String, Text, ForeignKey, DateTime, Boolean
 from sqlalchemy.orm import relationship
 from datetime import datetime
 
@@ -58,6 +58,11 @@ class Message(Base):
     Integer,
     default=1
    )
+    
+    edit_group_id = Column(Integer, nullable=True)
+    edit_version = Column(Integer, default=1)
+    is_active = Column(Boolean, default=True, nullable=False)
+    branch_owner_id = Column(Integer, nullable=True)
 
     created_at = Column(DateTime, default=datetime.utcnow)
 

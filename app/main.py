@@ -8,6 +8,7 @@ import json
 import requests
 import numpy as np
 import re
+from sqlalchemy import func
 
 from app.database.db import Base, engine, SessionLocal
 from app.database.models import (
@@ -69,11 +70,25 @@ def get_conversation(db, conversation_id: int):
         .first()
     )
 
+def apply_edit_group(db, user_message, edit_group_id):
+    if not edit_group_id:
+        return
 
+    latest_version = (
+        db.query(func.max(Message.edit_version))
+        .filter(Message.edit_group_id == edit_group_id)
+        .scalar()
+    ) or 1
+
+    user_message.edit_group_id = edit_group_id
+    user_message.edit_version = latest_version + 1
+    
 def get_conversation_context(db, conversation_id: int) -> str:
     messages = (
         db.query(Message)
-        .filter(Message.conversation_id == conversation_id)
+        .filter(Message.conversation_id == conversation_id,
+                Message.is_active == True,
+        )
         .order_by(Message.created_at.desc())
         .limit(6)
         .all()
@@ -264,38 +279,157 @@ def get_one_conversation(conversation_id: int):
     messages = (
         db.query(Message)
         .filter(
-            Message.conversation_id == conversation_id
+            Message.conversation_id == conversation_id,
+            Message.is_active == True,
         )
         .order_by(Message.created_at)
         .all()
     )
 
-    result = [
-      {
-        "id": message.id,
-        "role": message.role,
-        "content": message.content,
+    result = []
 
-        "parent_message_id":
-            message.parent_message_id,
+    for message in messages:
+        edit_versions = None
 
-        "version":
-            message.version,
+        if message.edit_group_id:
+            rows = (
+                db.query(Message.id, Message.edit_version)
+                .filter(Message.edit_group_id == message.edit_group_id)
+                .order_by(Message.edit_version)
+                .all()
+            )
+            edit_versions = [
+                {"id": r.id, "version": r.edit_version}
+                for r in rows
+            ]
 
-        "selected_text":
-            message.selected_text,
-
-        "selected_message_id":
-            message.selected_message_id,
-      }
-     for message in messages
-   ] 
+        result.append(
+            {
+                "id": message.id,
+                "role": message.role,
+                "content": message.content,
+                "parent_message_id": message.parent_message_id,
+                "version": message.version,
+                "selected_text": message.selected_text,
+                "selected_message_id": message.selected_message_id,
+                "edit_versions": edit_versions,
+            }
+        )
 
     db.close()
 
     return result
 
+@app.post("/conversations/{conversation_id}/messages/{message_id}/archive-from")
+def archive_from(conversation_id: int, message_id: int):
+    db = SessionLocal()
+    try:
+        target = (
+            db.query(Message)
+            .filter(
+                Message.id == message_id,
+                Message.conversation_id == conversation_id,
+                Message.role == "user",
+            )
+            .first()
+        )
 
+        if not target:
+            return {"error": "Message not found"}
+
+        if target.edit_group_id is None:
+            target.edit_group_id = target.id
+            target.edit_version = 1
+
+        group_id = target.edit_group_id
+
+        tail = (
+            db.query(Message)
+            .filter(
+                Message.conversation_id == conversation_id,
+                Message.is_active == True,
+                Message.id >= target.id,
+            )
+            .all()
+        )
+
+        for item in tail:
+            item.is_active = False
+            item.branch_owner_id = target.id
+
+        db.commit()
+
+        return {"edit_group_id": group_id}
+
+    finally:
+        db.close()
+
+
+@app.post("/conversations/{conversation_id}/switch-edit/{message_id}")
+def switch_edit_version(conversation_id: int, message_id: int):
+    db = SessionLocal()
+    try:
+        target = (
+            db.query(Message)
+            .filter(
+                Message.id == message_id,
+                Message.conversation_id == conversation_id,
+                Message.role == "user",
+            )
+            .first()
+        )
+
+        if not target or not target.edit_group_id:
+            return {"error": "Version not found"}
+
+        if target.is_active:
+            return {"message": "already active"}
+
+        current = (
+            db.query(Message)
+            .filter(
+                Message.conversation_id == conversation_id,
+                Message.edit_group_id == target.edit_group_id,
+                Message.is_active == True,
+            )
+            .first()
+        )
+
+        if current:
+            tail = (
+                db.query(Message)
+                .filter(
+                    Message.conversation_id == conversation_id,
+                    Message.is_active == True,
+                    Message.id >= current.id,
+                )
+                .all()
+            )
+
+            for item in tail:
+                item.is_active = False
+                item.branch_owner_id = current.id
+
+        restored = (
+            db.query(Message)
+            .filter(
+                Message.conversation_id == conversation_id,
+                Message.branch_owner_id == target.id,
+            )
+            .all()
+        )
+
+        for item in restored:
+            item.is_active = True
+            item.branch_owner_id = None
+
+        db.commit()
+
+        return {"message": "ok"}
+
+    finally:
+        db.close()
+        
 # =========================
 # DELETE CONVERSATION
 # =========================
@@ -612,7 +746,7 @@ def search_chunks(query, top_k=5):
         # from each document
         # -------------------------
 
-        MAX_CHUNKS_PER_DOCUMENT = 2
+        MAX_CHUNKS_PER_DOCUMENT = 3
 
         results.sort(
          key=lambda item: item[0],
@@ -1078,6 +1212,7 @@ import time
 def ask(
     question: str,
     conversation_id: int,
+    edit_group_id: int | None = None,
 ):
     total_start = time.perf_counter()
 
@@ -1129,7 +1264,9 @@ def ask(
         role="user",
         content=question,
     )
-
+    
+    apply_edit_group(db, user_message, edit_group_id)
+    
     db.add(user_message)
     db.commit()
 
@@ -1326,6 +1463,7 @@ def ask_selection(
     selected_text: str,
     selected_message_id: int,
     conversation_id: int,
+    edit_group_id: int | None = None,
 ):
     db = SessionLocal()
 
@@ -1351,7 +1489,9 @@ def ask_selection(
         selected_text=selected_text,
         selected_message_id=selected_message_id,
     )
-
+    
+    apply_edit_group(db, user_message, edit_group_id)
+    
     db.add(user_message)
     db.commit()
 
